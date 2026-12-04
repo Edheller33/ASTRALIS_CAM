@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none';">
+  <title>ASTRALIS CAM · PWA Geoespacial &amp; WebGL</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="stylesheet" href="./styles/app.css">
+</head>
+<body>
+  <main class="camera-shell" aria-label="Visor de cámara geoespacial">
+    <video id="cameraVideo" playsinline autoplay muted hidden></video>
+    <canvas id="glCanvas" class="viewport-layer"></canvas>
+    <canvas id="hudCanvas" class="viewport-layer hud-layer" aria-hidden="true"></canvas>
+
+    <header class="top-bar">
+      <div id="telemetryReadout" class="telemetry-pill" aria-live="polite">AZ -- · EL -- · DIST --</div>
+      <div class="top-actions">
+        <button id="btnAR" type="button" class="chip-btn" aria-pressed="true">AR Orbital</button>
+        <button id="btnPeaking" type="button" class="chip-btn" aria-pressed="false">Peaking</button>
+        <button id="btnZebra" type="button" class="chip-btn" aria-pressed="false">Zebras</button>
+        <button id="btnHist" type="button" class="chip-btn" aria-pressed="false">Hist</button>
+        <button id="btnStamp" type="button" class="chip-btn" aria-pressed="false">SHA-256</button>
+      </div>
+    </header>
+
+    <canvas id="histCanvas" class="histogram-box" width="160" height="72" hidden></canvas>
+    <div id="statusBanner" class="status-banner" role="status" hidden></div>
+
+    <section class="controls-dock" aria-label="Controles de cámara y óptica">
+      <div class="selectors-row">
+        <select id="lensSelect" aria-label="Seleccionar lente"></select>
+        <select id="colorModeSelect" aria-label="Perfil de color WebGL">
+          <option value="0">Natural</option>
+          <option value="1">Cine Teal-Orange</option>
+          <option value="2">Monocromo Pro</option>
+          <option value="3">Visión Nocturna</option>
+          <option value="4">False Color IRE</option>
+        </select>
+        <select id="longExpSelect" aria-label="Larga exposición computacional">
+          <option value="0">Exp: Normal</option>
+          <option value="1">ND Virtual</option>
+          <option value="2">Estelas de Luz</option>
+        </select>
+      </div>
+
+      <div class="sliders-row">
+        <label class="slider-item">
+          <span>Zoom</span>
+          <input id="zoomRange" type="range" min="1" max="4" step="0.1" value="1" disabled>
+        </label>
+        <label class="slider-item">
+          <span>EV</span>
+          <input id="evRange" type="range" min="-2" max="2" step="0.25" value="0" disabled>
+        </label>
+        <label class="slider-item">
+          <span>Ghost</span>
+          <input id="ghostAlphaRange" type="range" min="0" max="0.85" step="0.05" value="0">
+        </label>
+      </div>
+
+      <div class="shutter-row">
+        <label class="secondary-btn" for="ghostInput">Ref. Ghost</label>
+        <input id="ghostInput" type="file" accept="image/*" hidden>
+
+        <button id="btnShutter" type="button" class="shutter-btn" aria-label="Capturar foto"></button>
+
+        <button id="btnVault" type="button" class="secondary-btn">Bóveda</button>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="vaultModal" class="vault-modal" aria-label="Bóveda privada de capturas">
+    <div class="vault-header">
+      <h2>Bóveda Privada (Zero-EXIF)</h2>
+      <button id="btnCloseVault" type="button" class="chip-btn">Cerrar</button>
+    </div>
+    <div id="vaultGrid" class="vault-grid"></div>
+  </dialog>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
