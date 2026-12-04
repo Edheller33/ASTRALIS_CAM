@@ -10,12 +10,14 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="stylesheet" href="./app.css">
+  <link rel="stylesheet" href="./ext.css">
 </head>
 <body>
   <main class="camera-shell" aria-label="Visor de cámara geoespacial">
     <video id="cameraVideo" playsinline autoplay muted hidden></video>
     <canvas id="glCanvas" class="viewport-layer"></canvas>
     <canvas id="hudCanvas" class="viewport-layer hud-layer" aria-hidden="true"></canvas>
+    <canvas id="guideCanvas" class="viewport-layer guide-layer" aria-hidden="true"></canvas>
 
     <header class="top-bar">
       <div id="telemetryReadout" class="telemetry-pill" aria-live="polite">AZ -- · EL -- · DIST --</div>
@@ -72,6 +74,16 @@
         <button id="btnVault" type="button" class="secondary-btn">Bóveda</button>
       </div>
     </section>
+    <nav id="extRail" class="ext-rail" aria-label="Herramientas rápidas" hidden>
+      <button id="extBtnGuide" type="button" class="chip-btn" aria-pressed="false">Guías: off</button>
+      <button id="extBtnLevel" type="button" class="chip-btn" aria-pressed="false">Nivel</button>
+      <button id="extBtnTimer" type="button" class="chip-btn" aria-pressed="false">⏱ Off</button>
+      <button id="extBtnPanel" type="button" class="chip-btn" aria-label="Ajustes y diagnóstico">⚙</button>
+    </nav>
+    <div id="extLevel" class="ext-level" aria-hidden="true" hidden><div id="extLevelBar" class="ext-level-bar"></div><span id="extLevelTxt">--</span></div>
+    <div id="extCountdown" class="ext-countdown" aria-live="assertive" hidden></div>
+    <div id="extToast" class="ext-toast" role="status" hidden></div>
+    <div id="extVeil" class="ext-veil" aria-hidden="true" hidden></div>
   </main>
 
   <dialog id="vaultModal" class="vault-modal" aria-label="Bóveda privada de capturas">
@@ -82,6 +94,20 @@
     <div id="vaultGrid" class="vault-grid"></div>
   </dialog>
 
+  <dialog id="extPanel" class="vault-modal" aria-label="Ajustes y diagnóstico">
+    <div class="vault-header"><h2>Herramientas</h2><button id="extPanelClose" type="button" class="chip-btn">Cerrar</button></div>
+    <div class="ext-body">
+      <label class="ext-row"><span>Háptica</span><input id="extHaptic" type="checkbox"></label>
+      <label class="ext-row"><span>Mantener pantalla activa</span><input id="extWake" type="checkbox"></label>
+      <label class="ext-row"><span>Modo rojo nocturno</span><input id="extNight" type="checkbox"></label>
+      <label class="ext-row"><span>Ráfaga (fotos)</span><select id="extBurst"><option value="1">1</option><option value="3">3</option><option value="5">5</option><option value="10">10</option></select></label>
+      <div class="ext-row"><button id="extPersist" type="button" class="secondary-btn">Almacenamiento persistente</button><button id="extInstall" type="button" class="secondary-btn" hidden>Instalar app</button></div>
+      <pre id="extDiag">Cargando…</pre>
+      <div class="ext-row"><button id="extRefresh" type="button" class="secondary-btn">Actualizar</button><button id="extCopy" type="button" class="secondary-btn">Copiar</button><button id="extExport" type="button" class="secondary-btn">Exportar</button></div>
+    </div>
+  </dialog>
+
   <script type="module" src="./app.js"></script>
+  <script type="module" src="./ext.js"></script>
 </body>
 </html>

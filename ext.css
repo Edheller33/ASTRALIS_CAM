@@ -1,0 +1,19 @@
+/* ASTRALIS CAM · extensiones v1 (sin estilos inline: compatible con CSP style-src 'self') */
+.camera-shell{touch-action:none}
+.guide-layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.ext-rail{position:fixed;right:max(8px,env(safe-area-inset-right));top:50%;transform:translateY(-60%);display:flex;flex-direction:column;gap:8px;z-index:30}
+.ext-rail .chip-btn{min-height:44px;min-width:44px;font-size:12px;background:rgba(0,0,0,.55);backdrop-filter:blur(6px)}
+.ext-level{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 64px);transform:translateX(-50%);z-index:30;pointer-events:none;text-align:center;font:600 11px/1.2 system-ui,sans-serif;color:#fff;text-shadow:0 1px 2px #000}
+.ext-level-bar{width:120px;height:2px;margin:0 auto 4px;background:#fff;box-shadow:0 0 3px #000;transition:background .15s}
+.ext-level.ok .ext-level-bar{background:#3ddc84}.ext-level.ok{color:#3ddc84}
+.ext-countdown{position:fixed;inset:0;display:grid;place-items:center;z-index:40;pointer-events:none;font:700 22vmin/1 system-ui,sans-serif;color:#fff;text-shadow:0 2px 12px #000}
+.ext-toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 190px);transform:translateX(-50%);z-index:50;max-width:88vw;padding:10px 14px;border-radius:12px;background:rgba(20,20,20,.92);color:#fff;font:500 13px system-ui,sans-serif;display:flex;gap:10px;align-items:center}
+.ext-toast[hidden],.ext-countdown[hidden],.ext-level[hidden],.ext-veil[hidden],.ext-rail[hidden]{display:none}
+.ext-toast button{min-height:36px;padding:0 12px;border-radius:8px;border:0;background:#fff;color:#000;font-weight:600}
+.ext-veil{position:fixed;inset:0;background:#f00;mix-blend-mode:multiply;pointer-events:none;z-index:90}
+.ext-body{display:flex;flex-direction:column;gap:12px;padding:12px 16px;overflow:auto;max-height:70vh}
+.ext-row{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:44px}
+.ext-row input[type=checkbox]{width:24px;height:24px}
+#extDiag{margin:0;padding:10px;border-radius:8px;background:rgba(127,127,127,.15);font:11px/1.4 ui-monospace,monospace;white-space:pre-wrap;word-break:break-all;max-height:38vh;overflow:auto}
+body.ext-night #extPanel{filter:grayscale(1) sepia(1) hue-rotate(-50deg) saturate(8) brightness(.6)}
+@media (prefers-reduced-motion:reduce){.ext-level-bar{transition:none}}
