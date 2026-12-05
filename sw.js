@@ -1,35 +1,26 @@
-const CACHE_NAME = "astralis-cam-v1.1.0";
-const STATIC_ASSETS = [
-  "./",
-  "./index.html",
-  "./manifest.webmanifest",
-  "./app.css",
-  "./ext.css",
-  "./icon.svg",
-  "./app.js",
-  "./ext.js",
-  "./ephemeris.js",
-  "./orientation.js",
-  "./pipeline.js",
-  "./controller.js",
-  "./vault.js"
+const CACHE_NAME = "astralis-cam-v1.2.0";
+const CORE_ASSETS = [
+  "./", "./index.html", "./manifest.webmanifest", "./app.css", "./icon.svg",
+  "./app.js", "./ephemeris.js", "./orientation.js", "./pipeline.js", "./controller.js", "./vault.js"
 ];
+const OPTIONAL_ASSETS = ["./ext.css", "./ext.js"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) =>
-      // cache: "reload" evita que la caché HTTP de GitHub Pages entregue archivos viejos
-      cache.addAll(STATIC_ASSETS.map((u) => new Request(u, { cache: "reload" })))
-    )
+    caches.open(CACHE_NAME).then(async (cache) => {
+      // cache:"reload" evita que la caché HTTP de GitHub Pages entregue archivos viejos
+      await cache.addAll(CORE_ASSETS.map((u) => new Request(u, { cache: "reload" })));
+      await Promise.allSettled(OPTIONAL_ASSETS.map((u) => cache.add(new Request(u, { cache: "reload" }))));
+    })
   );
   self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    ).then(() => self.clients.claim())
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
 });
 
@@ -41,9 +32,8 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin) return; // CelesTrak va directo a la red
 
-  // Páginas: red primero (siempre la versión nueva), caché si no hay conexión
   if (req.mode === "navigate") {
     event.respondWith(
       fetch(req)
@@ -59,7 +49,6 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Resto: sirve la caché al instante y actualiza en segundo plano
   event.respondWith(
     caches.match(req).then((cached) => {
       const net = fetch(req)

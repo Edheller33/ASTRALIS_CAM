@@ -1,17 +1,22 @@
 /**
  * @fileoverview Orquestador principal de ASTRALIS CAM PWA.
- * Integra cámara WebRTC, shaders WebGL 2.0, HUD geoespacial/orbital AR,
- * sensores Android 16, histograma en vivo y bóveda privada IndexedDB.
+ * Integra cámara WebRTC, shaders WebGL 2.0, HUD geoespacial/orbital AR
+ * con catálogo híbrido de satélites LEO (Offline TLE + CelesTrak),
+ * histograma en vivo y bóveda privada IndexedDB.
  *
  * @module app
  */
 
 import {
+  BUILTIN_TLES,
+  parseTLE,
+  parseTLECatalog,
+  propagateTLE,
+  predictNextPass,
   getSunPosition,
   getMoonPosition,
   computeDailySunArc,
   classifyLightPhase,
-  propagateCircularLEO,
 } from "./ephemeris.js";
 import {
   deviceOrientationToAim,
@@ -24,14 +29,16 @@ import { WebGLCameraPipeline } from "./pipeline.js";
 import { CameraController } from "./controller.js";
 import { saveCapture, listCaptures, deleteCapture } from "./vault.js";
 
-// Elementos orbitales de ejemplo (órbita tipo ISS ~420 km, inclinación 51.6°)
-const ISS_REF_ORBIT = {
-  altitudeKm: 420,
-  inclinationDeg: 51.64,
-  raanDeg: 140,
-  meanAnomaly0Deg: 35,
+const SAT_STORAGE_KEY = "astralis_sat_catalog_v1";
+const SAT_ACTIVE_KEY = "astralis_sat_active_v1";
+const CAM_HEIGHT_KEY = "astralis_cam_height_v1";
+
+const CELESTRAK_URLS = {
+  stations: "https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=tle",
+  visual: "https://celestrak.org/NORAD/elements/gp.php?GROUP=visual&FORMAT=tle",
+  weather: "https://celestrak.org/NORAD/elements/gp.php?GROUP=weather&FORMAT=tle",
+  starlink: "https://celestrak.org/NORAD/elements/gp.php?GROUP=starlink&FORMAT=tle",
 };
-const ISS_EPOCH = new Date("2026-01-01T00:00:00Z");
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -52,6 +59,8 @@ const state = {
   hasOrientation: false,
   sunArc: [],
   lastArcDateKey: "",
+  satCatalog: [],
+  activeSatIndex: 0,
 };
 
 let pipeline = null;
@@ -64,6 +73,151 @@ function setStatus(msg, isError = false) {
   el.textContent = msg;
   el.dataset.error = isError ? "true" : "false";
   el.hidden = !msg;
+}
+
+function loadSatCatalog() {
+  const builtin = BUILTIN_TLES.map((item) =>
+    parseTLE(`[DEMO] ${item.name}`, item.line1, item.line2, { skipChecksum: true, demo: true })
+  );
+  let custom = [];
+  try {
+    const raw = localStorage.getItem(SAT_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        try {
+          custom.push(Object.assign(parseTLE(item.name, item.line1, item.line2), { src: item.src || "custom" }));
+        } catch {
+          // Se descarta solo la entrada corrupta, no todo el catálogo
+        }
+      }
+    }
+  } catch {
+    custom = [];
+  }
+  state.satCatalog = custom.length > 0 ? custom : builtin;
+
+  const savedIdx = Number(localStorage.getItem(SAT_ACTIVE_KEY) || "0");
+  state.activeSatIndex =
+    Number.isInteger(savedIdx) && savedIdx >= 0 && savedIdx < state.satCatalog.length ? savedIdx : 0;
+
+  const savedH = Number(localStorage.getItem(CAM_HEIGHT_KEY) || "1.55");
+  if (Number.isFinite(savedH) && savedH >= 0.3 && savedH <= 50) {
+    state.camHeightM = savedH;
+  }
+}
+
+function saveSatCatalogToStorage() {
+  try {
+    const serialized = state.satCatalog
+      .filter((s) => !s.demo)
+      .map((s) => ({ name: s.name, line1: s.line1, line2: s.line2, src: s.src || "custom" }));
+    localStorage.setItem(SAT_STORAGE_KEY, JSON.stringify(serialized));
+    localStorage.setItem(SAT_ACTIVE_KEY, String(state.activeSatIndex));
+  } catch {
+    // Ignorar error de cuota
+  }
+}
+
+function satStatusLine(sat) {
+  if (sat.demo) {
+    return "⚠ DATOS DE EJEMPLO (no reales): sincroniza con CelesTrak o pega un TLE vigente.";
+  }
+  const days = (Date.now() - sat.epochDate.getTime()) / 86400000;
+  if (days > 7) return `⚠ TLE de hace ${days.toFixed(1)} días: la posición puede desviarse. Actualiza.`;
+  return `TLE de hace ${days.toFixed(1)} días`;
+}
+
+function getActiveSatellite() {
+  return state.satCatalog[state.activeSatIndex] || state.satCatalog[0] || null;
+}
+
+function populateSatSelect() {
+  const sel = $("#satSelect");
+  if (!sel) return;
+  sel.replaceChildren();
+  state.satCatalog.forEach((sat, idx) => {
+    const opt = document.createElement("option");
+    opt.value = String(idx);
+    opt.textContent = `${sat.name} (#${sat.noradId})`;
+    if (idx === state.activeSatIndex) opt.selected = true;
+    sel.appendChild(opt);
+  });
+}
+
+function updateSatInfoBox() {
+  const box = $("#satInfoBox");
+  if (!box) return;
+  const sat = getActiveSatellite();
+  if (!sat) {
+    box.textContent = "Sin satélite seleccionado.";
+    return;
+  }
+
+  if (state.lat === null || state.lon === null) {
+    box.textContent = `${sat.name} (NORAD ${sat.noradId})\nInclinación: ${sat.inclinationDeg.toFixed(2)}° · Época TLE: ${sat.epochDate.toISOString().slice(0, 16)}Z\nEsperando señal GPS para calcular paso sobre tu zona...\n${satStatusLine(sat)}`;
+    return;
+  }
+
+  const now = new Date();
+  const pos = propagateTLE(sat, now, state.lat, state.lon);
+  const nextPass = predictNextPass(sat, now, state.lat, state.lon, 10);
+  const passText = nextPass
+    ? `Próximo paso >10°: ${nextPass.start.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} (máx ${nextPass.maxElevDeg.toFixed(0)}° hacia ${azimuthToCardinal(nextPass.peakAzDeg)})`
+    : "Sin pasos >10° en las próximas 24 h";
+
+  box.textContent =
+    `${sat.name} (NORAD ${sat.noradId})\n` +
+    `Posición actual: AZ ${pos.azimuthDeg.toFixed(1)}° ${azimuthToCardinal(pos.azimuthDeg)} · EL ${pos.elevationDeg.toFixed(1)}°\n` +
+    `Distancia: ${pos.rangeKm.toFixed(0)} km · Altitud: ${pos.altitudeKm.toFixed(0)} km\n` +
+    passText +
+    `\n${satStatusLine(sat)}`;
+}
+
+const SAT_SYNC_COOLDOWN_MS = 2 * 60 * 60 * 1000; // evita saturar CelesTrak
+
+async function syncCelesTrakGroup(groupKey) {
+  const url = CELESTRAK_URLS[groupKey];
+  if (!url) return;
+  const box = $("#satInfoBox");
+  const say = (m) => {
+    if (box) box.textContent = m;
+  };
+  const key = `astralis_sat_sync_${groupKey}`;
+  const last = Number(localStorage.getItem(key) || "0");
+  const hasReal = state.satCatalog.some((s) => !s.demo && s.src === groupKey);
+  if (hasReal && Date.now() - last < SAT_SYNC_COOLDOWN_MS) {
+    const mins = Math.round((Date.now() - last) / 60000);
+    say(`Grupo "${groupKey}" sincronizado hace ${mins} min. Se reutilizan los datos guardados (pausa de 2 h para no saturar CelesTrak).`);
+    return;
+  }
+  say("Descargando efemérides desde CelesTrak...");
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 12000);
+  try {
+    const res = await fetch(url, { cache: "no-store", signal: ctl.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const parsed = parseTLECatalog(await res.text(), 35).map((t) => Object.assign(t, { src: groupKey }));
+    if (parsed.length === 0) throw new Error("sin TLE válidos (formato o checksum)");
+    const prevId = getActiveSatellite()?.noradId;
+    const keepCustom = state.satCatalog.filter((s) => !s.demo && s.src === "custom");
+    const seen = new Set(keepCustom.map((s) => s.noradId));
+    const merged = [...keepCustom, ...parsed.filter((t) => !seen.has(t.noradId))].slice(0, 60);
+    state.satCatalog = merged;
+    const idx = merged.findIndex((s) => s.noradId === prevId);
+    state.activeSatIndex = idx >= 0 ? idx : keepCustom.length;
+    try {
+      localStorage.setItem(key, String(Date.now()));
+    } catch {}
+    saveSatCatalogToStorage();
+    populateSatSelect();
+    updateSatInfoBox();
+  } catch (err) {
+    const why = err.name === "AbortError" ? "tiempo de espera agotado" : err.message;
+    say(`No se pudo sincronizar con CelesTrak (${why}). Se mantiene el catálogo actual.`);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function initGeolocation() {
@@ -80,9 +234,7 @@ function initGeolocation() {
         state.lastArcDateKey = dayKey;
       }
     },
-    () => {
-      // Fallback silencioso si el usuario deniega ubicación
-    },
+    () => {},
     { enableHighAccuracy: true, maximumAge: 10000, timeout: 10000 }
   );
 }
@@ -124,7 +276,6 @@ function drawHUD(hudCanvas) {
   const ctx = hudCanvas.getContext("2d");
   ctx.clearRect(0, 0, w, h);
 
-  // 1. Nivel electrónico de horizonte 3D
   if (state.horizonEnabled && state.hasOrientation) {
     ctx.save();
     ctx.translate(w * 0.5, h * 0.5);
@@ -143,27 +294,17 @@ function drawHUD(hudCanvas) {
     ctx.lineTo(gap + len, 0);
     ctx.stroke();
 
-    // Marca de centro
     ctx.beginPath();
     ctx.arc(0, 0, 4 * dpr, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
 
-  // 2. Proyección AR orbital y solar
   if (state.arEnabled && state.hasOrientation && state.lat !== null && state.lon !== null) {
     const now = new Date();
     const sun = getSunPosition(now, state.lat, state.lon);
     const moon = getMoonPosition(now, state.lat, state.lon);
-    const leo = propagateCircularLEO(
-      ISS_REF_ORBIT,
-      ISS_EPOCH,
-      now,
-      state.lat,
-      state.lon
-    );
 
-    // Arco solar del día
     if (state.sunArc.length > 1) {
       ctx.save();
       ctx.strokeStyle = "rgba(251, 191, 36, 0.55)";
@@ -196,7 +337,6 @@ function drawHUD(hudCanvas) {
       ctx.restore();
     }
 
-    // Marcador Solar
     const sunPt = projectSkyToScreen(
       sun.azimuthDeg,
       sun.elevationDeg,
@@ -216,15 +356,10 @@ function drawHUD(hudCanvas) {
       ctx.fill();
       ctx.stroke();
       ctx.font = `600 ${11 * dpr}px system-ui, sans-serif`;
-      ctx.fillText(
-        `SOL ${sun.elevationDeg.toFixed(1)}°`,
-        sunPt.x + 15 * dpr,
-        sunPt.y + 4 * dpr
-      );
+      ctx.fillText(`SOL ${sun.elevationDeg.toFixed(1)}°`, sunPt.x + 15 * dpr, sunPt.y + 4 * dpr);
       ctx.restore();
     }
 
-    // Marcador Lunar
     const moonPt = projectSkyToScreen(
       moon.azimuthDeg,
       moon.elevationDeg,
@@ -249,29 +384,65 @@ function drawHUD(hudCanvas) {
       ctx.restore();
     }
 
-    // Marcador Satélite LEO (órbita tipo ISS)
-    const leoPt = projectSkyToScreen(
-      leo.azimuthDeg,
-      leo.elevationDeg,
-      state.azDeg,
-      state.pitchDeg,
-      state.rollDeg,
-      w,
-      h
-    );
-    if (leoPt.visible) {
+    const sat = getActiveSatellite();
+    if (sat) {
+      // Trayectoria orbital futura (+10 min)
       ctx.save();
-      ctx.strokeStyle = "#38BDF8";
-      ctx.lineWidth = 2 * dpr;
-      ctx.strokeRect(leoPt.x - 8 * dpr, leoPt.y - 8 * dpr, 16 * dpr, 16 * dpr);
-      ctx.fillStyle = "#38BDF8";
-      ctx.font = `600 ${10 * dpr}px ui-monospace, monospace`;
-      ctx.fillText(
-        `LEO ${leo.rangeKm.toFixed(0)}km`,
-        leoPt.x + 12 * dpr,
-        leoPt.y + 3 * dpr
-      );
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+      ctx.lineWidth = 1.5 * dpr;
+      ctx.setLineDash([4 * dpr, 4 * dpr]);
+      ctx.beginPath();
+      let satStarted = false;
+      for (let m = 0; m <= 10; m += 1) {
+        const future = new Date(now.getTime() + m * 60000);
+        const fPos = propagateTLE(sat, future, state.lat, state.lon);
+        const fp = projectSkyToScreen(
+          fPos.azimuthDeg,
+          fPos.elevationDeg,
+          state.azDeg,
+          state.pitchDeg,
+          state.rollDeg,
+          w,
+          h
+        );
+        if (fp.visible) {
+          if (!satStarted) {
+            ctx.moveTo(fp.x, fp.y);
+            satStarted = true;
+          } else {
+            ctx.lineTo(fp.x, fp.y);
+          }
+        } else {
+          satStarted = false;
+        }
+      }
+      ctx.stroke();
       ctx.restore();
+
+      const leo = propagateTLE(sat, now, state.lat, state.lon);
+      const leoPt = projectSkyToScreen(
+        leo.azimuthDeg,
+        leo.elevationDeg,
+        state.azDeg,
+        state.pitchDeg,
+        state.rollDeg,
+        w,
+        h
+      );
+      if (leoPt.visible) {
+        ctx.save();
+        ctx.strokeStyle = leo.visible ? "#38BDF8" : "rgba(56, 189, 248, 0.5)";
+        ctx.lineWidth = 2 * dpr;
+        ctx.strokeRect(leoPt.x - 8 * dpr, leoPt.y - 8 * dpr, 16 * dpr, 16 * dpr);
+        ctx.fillStyle = leo.visible ? "#38BDF8" : "rgba(148, 163, 184, 0.85)";
+        ctx.font = `600 ${10 * dpr}px ui-monospace, monospace`;
+        ctx.fillText(
+          `${sat.name} ${leo.rangeKm.toFixed(0)}km`,
+          leoPt.x + 12 * dpr,
+          leoPt.y + 3 * dpr
+        );
+        ctx.restore();
+      }
     }
   }
 }
@@ -301,7 +472,6 @@ function drawHistogram(glCanvas, histCanvas) {
   const w = histCanvas.width;
   const h = histCanvas.height;
 
-  // Muestreo rápido en canvas pequeño 64x36
   if (!drawHistogram._tmp) {
     drawHistogram._tmp = document.createElement("canvas");
     drawHistogram._tmp.width = 64;
@@ -503,6 +673,57 @@ function bindUI() {
     e.currentTarget.setAttribute("aria-pressed", String(state.stampTelemetry));
   });
 
+  $("#btnSat")?.addEventListener("click", () => {
+    populateSatSelect();
+    const hInput = $("#camHeightInput");
+    if (hInput) hInput.value = String(state.camHeightM);
+    updateSatInfoBox();
+    $("#satModal")?.showModal();
+  });
+
+  $("#btnCloseSat")?.addEventListener("click", () => {
+    $("#satModal")?.close();
+  });
+
+  $("#satSelect")?.addEventListener("change", (e) => {
+    state.activeSatIndex = Number(e.target.value) || 0;
+    saveSatCatalogToStorage();
+    updateSatInfoBox();
+  });
+
+  $("#btnSyncStations")?.addEventListener("click", () => syncCelesTrakGroup("stations"));
+  $("#btnSyncVisual")?.addEventListener("click", () => syncCelesTrakGroup("visual"));
+  $("#btnSyncWeather")?.addEventListener("click", () => syncCelesTrakGroup("weather"));
+  $("#btnSyncStarlink")?.addEventListener("click", () => syncCelesTrakGroup("starlink"));
+
+  $("#btnAddTle")?.addEventListener("click", () => {
+    const raw = $("#tleInput")?.value || "";
+    const parsed = parseTLECatalog(raw, 10).map((t) => Object.assign(t, { src: "custom" }));
+    const box = $("#satInfoBox");
+    if (parsed.length === 0) {
+      if (box) box.textContent = "TLE inválido (formato o checksum). Pega 3 líneas: Nombre, línea '1 ...' y línea '2 ...' sin recortar.";
+      return;
+    }
+    const ids = new Set(parsed.map((t) => t.noradId));
+    const rest = state.satCatalog.filter((s) => !s.demo && !ids.has(s.noradId));
+    state.satCatalog = [...parsed, ...rest].slice(0, 60);
+    state.activeSatIndex = 0;
+    saveSatCatalogToStorage();
+    populateSatSelect();
+    updateSatInfoBox();
+    $("#tleInput").value = "";
+  });
+
+  $("#camHeightInput")?.addEventListener("change", (e) => {
+    const val = Number(e.target.value);
+    if (Number.isFinite(val) && val >= 0.3 && val <= 50) {
+      state.camHeightM = val;
+      try {
+        localStorage.setItem(CAM_HEIGHT_KEY, String(val));
+      } catch {}
+    }
+  });
+
   $("#zoomRange")?.addEventListener("input", (e) => {
     cameraCtrl.applyAdvancedConstraints({ zoom: Number(e.target.value) }).catch(() => {});
   });
@@ -582,6 +803,8 @@ async function bootstrap() {
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
+
+  loadSatCatalog();
 
   const video = $("#cameraVideo");
   const glCanvas = $("#glCanvas");
