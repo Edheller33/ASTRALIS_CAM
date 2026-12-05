@@ -17,3 +17,12 @@
 #extDiag{margin:0;padding:10px;border-radius:8px;background:rgba(127,127,127,.15);font:11px/1.4 ui-monospace,monospace;white-space:pre-wrap;word-break:break-all;max-height:38vh;overflow:auto}
 body.ext-night #extPanel{filter:grayscale(1) sepia(1) hue-rotate(-50deg) saturate(8) brightness(.6)}
 @media (prefers-reduced-motion:reduce){.ext-level-bar{transition:none}}
+
+/* Panel de satélites (respaldo de estilos; si app.css ya los define, estos solo refuerzan) */
+.sat-body{display:flex;flex-direction:column;gap:12px;padding:12px 16px;overflow:auto;max-height:70vh}
+.sat-body label{display:flex;flex-direction:column;gap:6px}
+.sat-body select,.sat-body textarea,.sat-body input{width:100%;box-sizing:border-box;font:inherit;min-height:44px}
+.sat-info{white-space:pre-line;font:12px/1.5 ui-monospace,monospace;padding:10px;border-radius:8px;background:rgba(127,127,127,.15)}
+.sat-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pass-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.pass-list .secondary-btn{width:100%;text-align:left;min-height:44px}

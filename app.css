@@ -277,3 +277,50 @@ body {
   color: var(--muted);
   font-size: 13px;
 }
+
+.sat-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sat-body label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.sat-body select,
+.sat-body input[type="number"],
+.sat-body textarea {
+  background: #111827;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.sat-info {
+  background: #111827;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 10px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.sat-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sat-actions button {
+  flex: 1 1 44%;
+}

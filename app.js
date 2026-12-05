@@ -220,6 +220,46 @@ async function syncCelesTrakGroup(groupKey) {
   }
 }
 
+function renderPassList() {
+  const ol = $("#passList");
+  const box = $("#satInfoBox");
+  if (!ol) return;
+  ol.textContent = "";
+  if (state.lat === null || state.lon === null) {
+    if (box) box.textContent = "Esperando señal GPS para calcular los pasos sobre tu zona...";
+    return;
+  }
+  const now = new Date();
+  const rows = [];
+  state.satCatalog.forEach((sat, idx) => {
+    if (sat.demo) return;
+    const p = predictNextPass(sat, now, state.lat, state.lon, 10);
+    if (p) rows.push({ sat, idx, p });
+  });
+  rows.sort((a, b) => a.p.start - b.p.start);
+  if (rows.length === 0) {
+    if (box) box.textContent = "Sin pasos >10° en 24 h, o el catálogo solo tiene datos [DEMO]. Sincroniza con CelesTrak.";
+    return;
+  }
+  if (box) box.textContent = `${rows.length} satélites con paso visible en las próximas 24 h. Toca uno para proyectarlo.`;
+  rows.slice(0, 10).forEach(({ sat, idx, p }) => {
+    const li = document.createElement("li");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "secondary-btn";
+    const hh = p.start.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    btn.textContent = `${hh} · ${sat.name} · máx ${p.maxElevDeg.toFixed(0)}° ${azimuthToCardinal(p.peakAzDeg)}`;
+    btn.addEventListener("click", () => {
+      state.activeSatIndex = idx;
+      saveSatCatalogToStorage();
+      populateSatSelect();
+      updateSatInfoBox();
+    });
+    li.append(btn);
+    ol.append(li);
+  });
+}
+
 function initGeolocation() {
   if (!("geolocation" in navigator)) return;
   navigator.geolocation.watchPosition(
@@ -713,6 +753,8 @@ function bindUI() {
     updateSatInfoBox();
     $("#tleInput").value = "";
   });
+
+  $("#btnPasses")?.addEventListener("click", renderPassList);
 
   $("#camHeightInput")?.addEventListener("change", (e) => {
     const val = Number(e.target.value);

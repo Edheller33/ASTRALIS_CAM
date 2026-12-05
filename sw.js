@@ -1,4 +1,4 @@
-const CACHE_NAME = "astralis-cam-v1.2.0";
+const CACHE_NAME = "astralis-cam-v1.3.0";
 const CORE_ASSETS = [
   "./", "./index.html", "./manifest.webmanifest", "./app.css", "./icon.svg",
   "./app.js", "./ephemeris.js", "./orientation.js", "./pipeline.js", "./controller.js", "./vault.js"

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#000000">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https://celestrak.org; object-src 'none'; base-uri 'self'; form-action 'none';">
   <title>ASTRALIS CAM · PWA Geoespacial &amp; WebGL</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
@@ -23,6 +23,7 @@
       <div id="telemetryReadout" class="telemetry-pill" aria-live="polite">AZ -- · EL -- · DIST --</div>
       <div class="top-actions">
         <button id="btnAR" type="button" class="chip-btn" aria-pressed="true">AR Orbital</button>
+        <button id="btnSat" type="button" class="chip-btn">Satélites</button>
         <button id="btnPeaking" type="button" class="chip-btn" aria-pressed="false">Peaking</button>
         <button id="btnZebra" type="button" class="chip-btn" aria-pressed="false">Zebras</button>
         <button id="btnHist" type="button" class="chip-btn" aria-pressed="false">Hist</button>
@@ -74,6 +75,7 @@
         <button id="btnVault" type="button" class="secondary-btn">Bóveda</button>
       </div>
     </section>
+
     <nav id="extRail" class="ext-rail" aria-label="Herramientas rápidas" hidden>
       <button id="extBtnGuide" type="button" class="chip-btn" aria-pressed="false">Guías: off</button>
       <button id="extBtnLevel" type="button" class="chip-btn" aria-pressed="false">Nivel</button>
@@ -85,6 +87,42 @@
     <div id="extToast" class="ext-toast" role="status" hidden></div>
     <div id="extVeil" class="ext-veil" aria-hidden="true" hidden></div>
   </main>
+
+  <dialog id="satModal" class="vault-modal" aria-label="Selector de satélites LEO y calibración">
+    <div class="vault-header">
+      <h2>Satélites LEO &amp; Órbita</h2>
+      <button id="btnCloseSat" type="button" class="chip-btn">Cerrar</button>
+    </div>
+    <div class="sat-body">
+      <label>
+        <span>Satélite activo en HUD AR</span>
+        <select id="satSelect"></select>
+      </label>
+
+      <div id="satInfoBox" class="sat-info">Selecciona un satélite para ver su telemetría y próximo paso visible.</div>
+
+      <div class="sat-actions">
+        <button id="btnSyncStations" type="button" class="secondary-btn">CelesTrak: Estaciones</button>
+        <button id="btnSyncVisual" type="button" class="secondary-btn">CelesTrak: Brillantes</button>
+        <button id="btnSyncWeather" type="button" class="secondary-btn">CelesTrak: Clima NOAA</button>
+        <button id="btnSyncStarlink" type="button" class="secondary-btn">CelesTrak: Starlink</button>
+      </div>
+
+      <button id="btnPasses" type="button" class="secondary-btn">Pasos visibles de hoy (&gt;10°)</button>
+      <ol id="passList" class="pass-list"></ol>
+
+      <label>
+        <span>Pegar TLE manual (3 líneas: Nombre, L1, L2 — modo 100 % offline)</span>
+        <textarea id="tleInput" rows="3" placeholder="ISS (ZARYA)&#10;1 25544U ...&#10;2 25544 ..."></textarea>
+      </label>
+      <button id="btnAddTle" type="button" class="secondary-btn">Guardar TLE personalizado</button>
+
+      <label>
+        <span>Altura de cámara sobre el suelo (m) para telémetro DIST</span>
+        <input id="camHeightInput" type="number" min="0.3" max="50" step="0.05" value="1.55">
+      </label>
+    </div>
+  </dialog>
 
   <dialog id="vaultModal" class="vault-modal" aria-label="Bóveda privada de capturas">
     <div class="vault-header">
